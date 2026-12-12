@@ -1514,14 +1514,14 @@ class Meow_WR2X_Core {
 			return new WP_Error( 'ai_upscale_failed', $msg );
 		}
 	
-		// Download the AI upscaled image
+		// Download the AI upscaled image (AI Engine hands over a local file instead)
 		$ai_image_url = $ai_result['data'];
 
 		// Check if the download_url() function is available
 		if ( ! function_exists( 'download_url' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 		}
-		$tmp_file     = download_url( $ai_image_url );
+		$tmp_file     = ! empty( $ai_result['path'] ) ? $ai_result['path'] : download_url( $ai_image_url );
 	
 		if ( is_wp_error( $tmp_file ) ) {
 			$msg = '❌ AI image download failed for media ID ' . $mediaId . ': ' . $tmp_file->get_error_message();
@@ -1684,14 +1684,42 @@ class Meow_WR2X_Core {
 		switch ( $service ) {
 			case 'none':
 				return [ 'status' => false, 'message' => 'No AI Service selected.' ];
+			case 'mwai': // The value the settings save.
 			case 'ai_engine':
-				//return $this->ai_engine_upscale( $mediaId );
-				return [ 'status' => false, 'message' => 'AI Engine is not available yet.' ];
+				return $this->ai_engine_upscale( $mediaId, $size );
 			case 'claid':
 				return $this->claid_upscale( $mediaId, $size );
 			default:
 				return false;
 		}
+	}
+
+	// Upscaling through AI Engine (Nano Banana 3 today, with the site's own Google key). AI Engine
+	// returns a local file, so 'path' is set and there is nothing to download.
+	function ai_engine_upscale( $mediaId, $size ) {
+		global $mwai;
+		if ( ! isset( $mwai ) || ! method_exists( $mwai, 'upscaleImage' ) ) {
+			return [ 'status' => false, 'message' => 'Update AI Engine to upscale with it.', 'data' => null ];
+		}
+		$meta  = wp_get_attachment_metadata( $mediaId );
+		$width = $this->ai_target_size( $size['width'] ?? 0, $meta['width'] ?? 0 );
+		$height = $this->ai_target_size( $size['height'] ?? 0, $meta['height'] ?? 0 );
+		try {
+			$res = $mwai->upscaleImage( $mediaId, $width, $height, [ 'scope' => 'perfect-images' ] );
+			$this->log( "✅ Upscaled media $mediaId to {$res['width']}x{$res['height']} with AI Engine ({$res['model']}, {$res['steps']} step(s))." );
+			return [ 'status' => true, 'message' => '', 'data' => null, 'path' => $res['path'] ];
+		}
+		catch ( Exception $e ) {
+			return [ 'status' => false, 'message' => $e->getMessage(), 'data' => null ];
+		}
+	}
+
+	// "200%" of the original, or a number of pixels.
+	private function ai_target_size( $value, $original ) {
+		if ( is_string( $value ) && substr( $value, -1 ) === '%' ) {
+			return (int) ceil( $original * (float) $value / 100 );
+		}
+		return (int) $value;
 	}
 
 	function claid_upscale( $mediaId, $size ) {
@@ -2350,8 +2378,17 @@ class Meow_WR2X_Core {
 	}
 
 	function get_option( $option, $default = null ) {
-		$options = $this->get_options();
-		return $options[$option] ?? $default;
+		// Only the sizes depend on the state of WordPress (rule 2 above), so only they are rebuilt.
+		// Going through get_options() for every key rebuilt the size list each time, and the WebP
+		// filters read options for every image: ~1,000 rebuilds on one product page (12-2026).
+		if ( $option === 'sizes' ) {
+			$options = $this->get_options();
+			return $options['sizes'] ?? $default;
+		}
+		if ( $this->options === null ) {
+			$this->get_options();
+		}
+		return $this->options[$option] ?? $default;
 	}
 
 	function update_option( $option, $value ) {
