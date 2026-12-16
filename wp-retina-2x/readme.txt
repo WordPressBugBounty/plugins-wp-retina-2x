@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 7.2.7
+Stable tag: 7.2.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -202,6 +202,10 @@ Yes! Perfect Images lets you disable any registered size—WordPress defaults, t
 5. Turn on only the modules you need: image sizes, retina, modern formats and the image tools.
 
 == Changelog ==
+
+= 7.2.8 (2026/12/16) =
+* Fix: Block editor no longer saves the WebP address of an image, so its srcset is kept (thanks Hans).
+* Fix: Retina images are no longer generated or added to srcset when the Retina module is off (thanks Hans).
 
 = 7.2.7 (2026/12/12) =
 * Add: AI upscaling can now run through AI Engine with Nano Banana 3, using your site's own Google key.

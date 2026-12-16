@@ -4,8 +4,7 @@ if ( !class_exists( 'MeowKit_WR2X_Admin' ) ) {
 
   class MeowKit_WR2X_Admin {
     public static $loaded = false;
-    public static $version = '5.1';
-    public static $admin_version = '5.5';
+    public static $admin_version = '5.6';
     public static $network_license_modal_added = false;
     public static $network_license_plugins = [];
 
@@ -977,7 +976,7 @@ if ( !class_exists( 'MeowKit_WR2X_Admin' ) ) {
       return sprintf(
         // translators: %1$s is the version of the interface; %2$s is a file path.
         __( 'Thanks for using <a href="https://meowapps.com">Meow Apps</a>! This is the Meow Admin %1$s <br /><i>Loaded from %2$s </i>', 'wp-retina-2x' ),
-        MeowKit_WR2X_Admin::$version,
+        MeowKit_WR2X_Admin::$admin_version,
         __FILE__
       );
     }

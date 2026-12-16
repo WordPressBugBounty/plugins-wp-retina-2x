@@ -541,6 +541,14 @@ class Meow_WR2X_Core {
 			return $image;
 		}
 
+		// Visitors only. The block editor reads size URLs through the REST API (and the Media Library
+		// through admin-ajax): handing it photo.jpg.webp made it save that address in the content,
+		// which WordPress can't match to the metadata, so the image lost its srcset (Hans Schuijff, 12-14).
+		$is_rest = function_exists( 'wp_is_serving_rest_request' ) ? wp_is_serving_rest_request() : ( defined( 'REST_REQUEST' ) && REST_REQUEST );
+		if ( is_admin() || $is_rest ) {
+			return $image;
+		}
+
 		$webp_url = $image[0] . $this->webp_avif_extension();
 
 		if ( $this->from_url_to_system( $webp_url ) ) {
@@ -1392,7 +1400,9 @@ class Meow_WR2X_Core {
 
 			// A disabled size has no retina and no webp (sanitize_options keeps the lists clean).
 			$enabled = !in_array( $s, $disabled_sizes );
-			$retina = $enabled && in_array( $s, $retina_sizes );
+			// With the Retina module off, the sizes still ticked in its (locked) column must not count:
+			// they used to keep generating @2x files (Hans Schuijff, 12-14). WebP already worked this way.
+			$retina = $retina_enabled && $enabled && in_array( $s, $retina_sizes );
 			$webp = $webp_enabled && $enabled && in_array( $s, $webp_sizes );
 			$webp_retina = $webp_enabled && $retina && in_array( $s, $webp_retina_sizes );
 
@@ -2572,7 +2582,8 @@ class Meow_WR2X_Core {
 		$options['wp_auto_sizes'] = function_exists( 'wp_img_tag_add_auto_sizes' ) && function_exists( 'wp_sizes_attribute_includes_valid_auto' );
 
 		// Member variables used all over the plugin.
-		$this->method = $options['method'];
+		// The module off means no retina at all, without touching the saved method (restored when it's back on).
+		$this->method = $options['module_retina_enabled'] ? $options['method'] : 'none';
 		$this->retina_sizes = $options['retina_sizes'];
 		$this->disabled_sizes = $options['disabled_sizes'];
 		$this->webp_sizes = $options['webp_sizes'];
