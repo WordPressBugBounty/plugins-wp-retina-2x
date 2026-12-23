@@ -312,72 +312,78 @@ class Meow_WR2X_Core {
 		@ob_end_flush();
 	}
 
-	// Replace the IMG tags by PICTURE tags with SRCSET
+	// Add a retina SRCSET to the IMG tags.
+	// This used to str_replace() the text of each tag in the whole page, so the same text inside an
+	// attribute (a title, for instance) was rewritten too, and the quotes added by the SRCSET closed
+	// that attribute: stored XSS (Wordfence, 2026-12). Each tag is now modified in place, and WordPress
+	// escapes the values. Never go back to replacing a piece of HTML by its text.
 	function picture_rewrite( $buffer ) {
 		if ( !isset( $buffer ) || trim( $buffer ) === '' )
 			return $buffer;
-		$html = new KubAT\PhpSimple\HtmlDomParser();
+		// Before WordPress 6.2, the images are simply left as they are.
+		if ( !class_exists( 'WP_HTML_Tag_Processor' ) )
+			return $buffer;
+		$html = new WP_HTML_Tag_Processor( $buffer );
 		$killSrc = !$this->get_option( "picturefill_keep_src" );
 		$nodes_count = 0;
 		$nodes_replaced = 0;
-		$html = $html->str_get_html( $buffer );
-		if ( !$html ) {
-			$this->log( "The HTML buffer is null, another plugin might block the process." );
-			return $buffer;
-		}
+		$in_picture = false;
 
 		// IMG TAGS
-		foreach( $html->find( 'img' ) as $element ) {
-			$nodes_count++;
-			$parent = $element->parent();
-			if ( $parent->tag == "picture" ) {
-				$this->log("The img tag is inside a picture tag. Tag ignored.");
+		while ( $html->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $html->get_tag();
+			if ( $tag === 'PICTURE' ) {
+				$in_picture = !$html->is_tag_closer();
 				continue;
 			}
-			else {
-				$valid = apply_filters( "wr2x_validate_src", $element->src );
-				if ( empty( $valid ) ) {
-					$nodes_count--;
-					continue;
-				}
+			if ( $tag !== 'IMG' || $html->is_tag_closer() )
+				continue;
+			$nodes_count++;
+			if ( $in_picture ) {
+				$this->log( "The img tag is inside a picture tag. Tag ignored." );
+				continue;
+			}
 
-				// Original HTML
-				$from = substr( $element, 0 );
+			$src = $html->get_attribute( 'src' );
+			$src = is_string( $src ) ? $src : '';
+			$valid = apply_filters( "wr2x_validate_src", $src );
+			if ( empty( $valid ) ) {
+				$nodes_count--;
+				continue;
+			}
 
-				// SRC-SET already exists, let's check if LazySize is used
-				if ( !empty( $element->srcset ) ) {
-					continue;
-				}
+			// SRC-SET already exists, let's check if LazySize is used
+			if ( !empty( $html->get_attribute( 'srcset' ) ) ) {
+				continue;
+			}
 
-				// Process of SRC-SET creation
-				if ( !$this->is_supported_image( $element->src ) ) {
-					$nodes_count--;
-					continue;
-				}
-				$retina_url = $this->get_retina_from_url( $element->src );
-				$retina_url = apply_filters( 'wr2x_img_retina_url', $retina_url );
-				if ( $retina_url != null ) {
-					$retina_url = $this->cdn_this( $retina_url );
-					$img_url = $this->cdn_this( $element->src );
-					$img_url  = apply_filters( 'wr2x_img_url', $img_url  );
-					$element->srcset = "$img_url, $retina_url 2x";
+			// Process of SRC-SET creation
+			if ( !$this->is_supported_image( $src ) ) {
+				$nodes_count--;
+				continue;
+			}
+			$retina_url = $this->get_retina_from_url( $src );
+			$retina_url = apply_filters( 'wr2x_img_retina_url', $retina_url );
+			if ( $retina_url != null ) {
+				$retina_url = $this->cdn_this( $retina_url );
+				$img_url = $this->cdn_this( $src );
+				$img_url  = apply_filters( 'wr2x_img_url', $img_url  );
+				$html->set_attribute( 'srcset', "$img_url, $retina_url 2x" );
 
-					if ( $killSrc )
-						$element->src = null;
-					else {
-						$img_src = apply_filters( 'wr2x_img_src', $element->src  );
-						$element->src = $this->cdn_this( $img_src );
-					}
-					$to = $element;
-					$buffer = str_replace( trim( $from, "</> "), trim( $to, "</> " ), $buffer );
-					$this->log( "The img tag '$from' was rewritten to '$to'" );
-					$nodes_replaced++;
-				}
+				if ( $killSrc )
+					$html->remove_attribute( 'src' );
 				else {
-					$this->log( "The img tag was not rewritten. No retina for '" . $element->src . "'." );
+					$img_src = apply_filters( 'wr2x_img_src', $src );
+					$html->set_attribute( 'src', $this->cdn_this( $img_src ) );
 				}
+				$this->log( "The img tag '$src' was rewritten with the srcset '$img_url, $retina_url 2x'" );
+				$nodes_replaced++;
+			}
+			else {
+				$this->log( "The img tag was not rewritten. No retina for '" . $src . "'." );
 			}
 		}
+		$buffer = $html->get_updated_html();
 		$this->log( "$nodes_replaced/$nodes_count img tags were replaced." );
 
 		// INLINE CSS BACKGROUND
@@ -425,7 +431,6 @@ class Meow_WR2X_Core {
 			$this->log( "$nodes_replaced/$nodes_count background src were replaced." );
 		}
 
-		$html->clear();
 		return $buffer;
 	}
 
